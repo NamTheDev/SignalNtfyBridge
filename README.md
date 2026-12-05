@@ -43,6 +43,15 @@ matches the sender against a locally selected contact. Only matching redacted
 replies go to the contact's ntfy inbox. The outbox is a separate subscription
 that can send only to that fixed contact.
 
+### One-topic mode
+
+Set SIGNAL_NTFY_SINGLE_TOPIC=1 and grant both your app login and the
+bridge account read/write access on the alias topic. No separate replies topic
+is required. Publish plain messages without titles; incoming posts show the
+sender's display name. The bridge marks its replies with a reserved sequence ID
+and also ignores titled posts in this mode so nothing echoes back to Signal.
+The default two-topic setup is unchanged.
+
 No outbox history is replayed after downtime. A successful ntfy POST does not
 confirm Signal delivery. If Signal does not confirm a send, the bridge posts a
 generic warning and does not automatically retry. It does not forward group,

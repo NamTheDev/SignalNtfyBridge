@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseFrames } from "./receiver";
 
-test("standalone relay connects the selected contact and only the selected contact", async () => {
+for (const single of [false,true]) test("relay routes the selected contact only; shared topic: "+single, async () => {
   const root = mkdtempSync(join(tmpdir(), "signal-ntfy-relay-"));
   const me = "aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa";
   const friend = "bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb";
@@ -14,16 +14,29 @@ test("standalone relay connects the selected contact and only the selected conta
   mkdirSync(routes, {mode:0o700});
   writeFileSync(auth,"relay:fake-test-password",{mode:0o600});
   writeFileSync(join(routes,"friend.aci"),friend,{mode:0o600});
-  const posts: {path:string; body:string; cache:string | null}[] = [];
+  const posts: {path:string; body:string; cache:string | null; seq:string | null; title:string | null}[] = [];
   const sends: unknown[] = [];
+  let inboxSent = false;
+  let outboxReady = false;
+  let notify: (()=>void) | undefined;
+  const sendInbox = () => { if (!inboxSent && outboxReady && notify) { inboxSent=true; notify(); } };
+  let emit: ((line: string) => void) | undefined;
   const http = Bun.serve({hostname:"127.0.0.1",port:0,async fetch(req) {
     const path = new URL(req.url).pathname;
     if (path === "/friend/json") {
       const event = {event:"message",topic:"friend",id:"fixture",time:Math.floor(Date.now()/1000),message:"outbound fixture"};
       const wire = JSON.stringify(event)+"\n";
-      return new Response(new ReadableStream({start(c) { c.enqueue(new TextEncoder().encode(wire+wire)); }}));
+      return new Response(new ReadableStream({start(c) { emit = line => c.enqueue(new TextEncoder().encode(line)); emit(wire+wire); outboxReady=true; sendInbox(); }}));
     }
-    if (req.method === "POST") posts.push({path,body:await req.text(),cache:req.headers.get("Cache")});
+    if (req.method === "POST") {
+      const body=await req.text(), seq=req.headers.get("X-Sequence-ID"), title=req.headers.get("Title");
+      posts.push({path,body,cache:req.headers.get("Cache"),seq,title});
+      if (single) {
+        const event = {event:"message",topic:"friend",id:"serverreply",time:Math.floor(Date.now()/1000),message:body};
+        emit?.(JSON.stringify({...event,sequence_id:seq})+"\n");
+        emit?.(JSON.stringify({...event,id:"untagged",title:"Fixture:"})+"\n");
+      }
+    }
     return new Response("ok");
   }});
   const rpc = createServer(peer => peer.on("data", parseFrames(65536,line => {
@@ -41,23 +54,30 @@ test("standalone relay connects the selected contact and only the selected conta
         params:{result:{envelope:{sourceUuid,sourceName:"Fixture",dataMessage}}}});
       const timestamp = Date.now();
       const message = {timestamp,message:"reply fixture +1 555 123 4567"};
-      receive(friend,message);
-      receive(friend,message);
-      receive(outsider,{...message,timestamp:timestamp+1});
-      receive(friend,{...message,timestamp:timestamp+2,expiresInSeconds:60});
+      notify=()=>{
+        receive(friend,message);
+        receive(friend,message);
+        receive(outsider,{...message,timestamp:timestamp+1});
+        receive(friend,{...message,timestamp:timestamp+2,expiresInSeconds:60});
+      };
+      sendInbox();
     }
   })));
   await new Promise<void>((resolve,reject) => {rpc.once("error",reject);rpc.listen(socket,resolve);});
   const proc = Bun.spawn([process.execPath,"src/cli.ts","run"],{env:{...process.env,
     SIGNAL_NTFY_SOCKET:socket,SIGNAL_NTFY_URL:"http://127.0.0.1:"+http.port,
-    SIGNAL_NTFY_AUTH_FILE:auth,SIGNAL_NTFY_ROUTES_DIR:routes,SIGNAL_NTFY_READY_FILE:join(root,"ready"),
+    SIGNAL_NTFY_AUTH_FILE:auth,SIGNAL_NTFY_ROUTES_DIR:routes,SIGNAL_NTFY_SINGLE_TOPIC:single?"1":"0",SIGNAL_NTFY_READY_FILE:join(root,"ready"),
   },stdout:"ignore",stderr:"ignore"});
   try {
     const until = Date.now()+4000;
     while((sends.length===0||posts.length===0)&&Date.now()<until)await Bun.sleep(20);
     await Bun.sleep(100);
     expect(sends).toEqual([{account:me,recipient:[friend],message:"outbound fixture"}]);
-    expect(posts).toEqual([{path:"/friend-replies",body:"reply fixture [number hidden]",cache:"no"}]);
+    expect(posts).toHaveLength(1);
+    expect(posts[0]).toMatchObject({path:single?"/friend":"/friend-replies",body:"reply fixture [number hidden]",cache:"no",
+      title:"=?UTF-8?B?"+Buffer.from("Fixture:").toString("base64")+"?="});
+    if (single) expect(posts[0]?.seq).toMatch(/^relay-[a-f0-9]{32}$/);
+    else expect(posts[0]?.seq).toBeNull();
   } finally {
     proc.kill();
     await proc.exited;

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { chmodSync, lstatSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -7,14 +8,14 @@ import { onlyAccount, rpc, sendText } from "./signal-rpc";
 
 export const aliasOK = (s: string) => /^[a-z][a-z0-9-]{0,23}$/.test(s) && !s.endsWith("-replies") && !s.startsWith("nambot-");
 const dir = () => process.env.SIGNAL_NTFY_ROUTES_DIR ?? join(homedir(), ".config", "signal-ntfy", "routes");
-export const topicFor = (alias: string, direction: "in" | "out") => direction === "out" ? alias : alias + "-replies";
+export const topicFor = (alias: string, direction: "in" | "out", single = false) => direction === "out" || single ? alias : alias + "-replies";
 const base = () => {
   const url = new URL(process.env.SIGNAL_NTFY_URL ?? "http://127.0.0.1:8080");
   if (url.protocol !== "http:" || url.hostname !== "127.0.0.1" || url.pathname !== "/" ||
       url.search || url.hash || url.username || url.password) throw Error("ntfy must use an authenticated loopback endpoint.");
   return url.href;
 };
-const endpoint = (alias: string, direction: "in" | "out") => base() + topicFor(alias, direction);
+const endpoint = (alias: string, direction: "in" | "out", single = false) => base() + topicFor(alias, direction, single);
 const MAX = 2000;
 export type Route = { alias: string; aci: string };
 
@@ -62,7 +63,7 @@ export function routesForSender(routes: Route[], sender: string) {
   return routes.filter(route => route.aci === sender);
 }
 
-export function outboxReader(topic: string, deliver: (text: string) => Promise<void>, now = Date.now) {
+export function outboxReader(topic: string, deliver: (text: string) => Promise<void>, now = Date.now, single = false) {
   const seen = new Set<string>();
   let pending = 0;
   let queue = Promise.resolve();
@@ -70,6 +71,10 @@ export function outboxReader(topic: string, deliver: (text: string) => Promise<v
     if (line.length > 16_384) return;
     let event;
     try { event = JSON.parse(line); } catch { return; }
+    // The marker is bridge metadata, not the sender's visible name. In shared
+    // topics, a title also blocks relaying if a server ever drops the marker.
+    if (typeof event?.sequence_id === "string" && event.sequence_id.startsWith("relay-")) return;
+    if (single && typeof event?.title === "string" && event.title.trim()) return;
     if (event?.event !== "message" || event.topic !== topic ||
         typeof event.id !== "string" || !/^[a-zA-Z0-9_-]{1,64}$/.test(event.id) ||
         !Number.isSafeInteger(event.time) || Math.abs(now() - event.time * 1000) > 120_000 ||
@@ -85,7 +90,7 @@ export function outboxReader(topic: string, deliver: (text: string) => Promise<v
   };
 }
 
-async function follow(route: Route, auth: string, stop: AbortSignal) {
+async function follow(route: Route, auth: string, stop: AbortSignal, single: boolean) {
   const topic = topicFor(route.alias, "out");
   const handle = outboxReader(topic, async text => {
     if (stop.aborted) return;
@@ -94,11 +99,12 @@ async function follow(route: Route, auth: string, stop: AbortSignal) {
       if (stop.aborted || account === route.aci) return;
       await sendText(rpc, account, text, route.aci);
     } catch {
-      try { await publishNtfy(endpoint(route.alias, "in"), auth, {
-        title: "SignalBot", text: "Send not confirmed. Check Signal before retrying.",
+      try { await publishNtfy(endpoint(route.alias, "in", single), auth, {
+        title: "[System]:", text: "Send not confirmed. Check Signal before retrying.",
+        ...(single ? {sequenceId: "relay-"+randomUUID().replaceAll("-","")} : {}),
       }); } catch { /* Never log message data. */ }
     }
-  });
+  }, Date.now, single);
   while (!stop.aborted) {
     const controller = new AbortController();
     let deadline = setTimeout(() => controller.abort(), 75_000);
@@ -131,6 +137,7 @@ async function follow(route: Route, auth: string, stop: AbortSignal) {
 }
 
 export function startBridge(auth: string) {
+  const single = process.env.SIGNAL_NTFY_SINGLE_TOPIC === "1";
   base();
   basicAuth(auth);
   let routes: Route[] = [];
@@ -146,14 +153,18 @@ export function startBridge(auth: string) {
     for (const route of routes) if (!watchers.has(route.alias)) {
       const controller = new AbortController();
       watchers.set(route.alias, { aci: route.aci, controller });
-      void follow(route, auth, controller.signal);
+      void follow(route, auth, controller.signal, single);
     }
   }
   refresh();
   setInterval(refresh, 4000).unref();
-  return (sender: string, alert: Alert) => {
+  return (sender: string, alert: Alert & {key: string}) => {
     for (const route of routesForSender(routes, sender)) {
-      void publishNtfy(endpoint(route.alias, "in"), auth, alert).catch(() => {});
+      const {title,text,key} = alert;
+      void publishNtfy(endpoint(route.alias, "in", single), auth, {
+        title: title+":", text,
+        ...(single ? {sequenceId: "relay-"+key.slice(0,32)} : {}),
+      }).catch(() => {});
     }
   };
 }
