@@ -5,7 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseFrames } from "./receiver";
 
-for (const single of [false,true]) test("relay routes the selected contact only; shared topic: "+single, async () => {
+for (const [single, prefixAlias] of [[false, ""], [true, "other"], [true, "friend"]] as const)
+  test("relay routes the selected contact only; shared topic: "+single+", prefix alias: "+prefixAlias, async () => {
   const root = mkdtempSync(join(tmpdir(), "signal-ntfy-relay-"));
   const me = "aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa";
   const friend = "bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb";
@@ -66,13 +67,13 @@ for (const single of [false,true]) test("relay routes the selected contact only;
   await new Promise<void>((resolve,reject) => {rpc.once("error",reject);rpc.listen(socket,resolve);});
   const proc = Bun.spawn([process.execPath,"src/cli.ts","run"],{env:{...process.env,
     SIGNAL_NTFY_SOCKET:socket,SIGNAL_NTFY_URL:"http://127.0.0.1:"+http.port,
-    SIGNAL_NTFY_AUTH_FILE:auth,SIGNAL_NTFY_ROUTES_DIR:routes,SIGNAL_NTFY_SINGLE_TOPIC:single?"1":"0",SIGNAL_NTFY_READY_FILE:join(root,"ready"),
+    SIGNAL_NTFY_PREFIX_ALIAS:prefixAlias,SIGNAL_NTFY_AUTH_FILE:auth,SIGNAL_NTFY_ROUTES_DIR:routes,SIGNAL_NTFY_SINGLE_TOPIC:single?"1":"0",SIGNAL_NTFY_READY_FILE:join(root,"ready"),
   },stdout:"ignore",stderr:"ignore"});
   try {
     const until = Date.now()+4000;
     while((sends.length===0||posts.length===0)&&Date.now()<until)await Bun.sleep(20);
     await Bun.sleep(100);
-    expect(sends).toEqual([{account:me,recipient:[friend],message:"outbound fixture"}]);
+    expect(sends).toEqual([{account:me,recipient:[friend],message:prefixAlias==="friend"?"ntfy》outbound fixture":"outbound fixture"}]);
     expect(posts).toHaveLength(1);
     expect(posts[0]).toMatchObject({path:single?"/friend":"/friend-replies",body:"reply fixture [number hidden]",cache:"no",
       title:"=?UTF-8?B?"+Buffer.from("Fixture:").toString("base64")+"?="});

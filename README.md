@@ -25,6 +25,7 @@ SignalBot is not required.
    | SIGNAL_NTFY_URL | http://127.0.0.1:8080 (loopback only) |
    | SIGNAL_NTFY_AUTH_FILE | ~/.config/signal-ntfy/publisher-auth |
    | SIGNAL_NTFY_ROUTES_DIR | ~/.config/signal-ntfy/routes |
+   | SIGNAL_NTFY_PREFIX_ALIAS | Unset; optionally add `ntfy》` with no space to outgoing Signal messages for one route alias |
 
 4. Run `bun src/cli.ts route ALIAS` in a terminal. Select the contact by name.
    This step saves an account identifier locally; it does not send a message.

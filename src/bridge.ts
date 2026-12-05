@@ -97,7 +97,10 @@ async function follow(route: Route, auth: string, stop: AbortSignal, single: boo
     try {
       const account = await onlyAccount(rpc);
       if (stop.aborted || account === route.aci) return;
-      await sendText(rpc, account, text, route.aci);
+      const prefix = "ntfy》";
+      const message = route.alias === process.env.SIGNAL_NTFY_PREFIX_ALIAS && !text.startsWith(prefix)
+        ? prefix + text : text;
+      await sendText(rpc, account, message, route.aci);
     } catch {
       try { await publishNtfy(endpoint(route.alias, "in", single), auth, {
         title: "[System]:", text: "Send not confirmed. Check Signal before retrying.",
