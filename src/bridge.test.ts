@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { loadRoutes, matchInbound, outboxReader, topicFor } from "./bridge";
+import { loadRoutes, matchInbound, outboxReader, sendWithReceipt, topicFor } from "./bridge";
 
 test("only recent text from the exact outbox is relayed once and in order", async () => {
   const at = 1800000000000, topic = topicFor("friend","out"), sent: string[] = [];
@@ -35,4 +35,16 @@ test("only the mapped direct Signal sender gets a route; the mapping is private"
     expect(matchInbound(routes,aci,{viewOnce:true})).toEqual([]);
     expect(matchInbound(routes,aci,{expiresInSeconds:30})).toEqual([]);
   } finally { rmSync(root,{recursive:true}); }
+});
+
+test("only a confirmed send gets a sent receipt; notification failures never resend", async () => {
+  let sends = 0;
+  const results: string[] = [];
+  const receive = async ({title,text}: {title: string; text: string}) => { results.push(title + ": " + text); };
+  await sendWithReceipt(async () => false, receive);
+  await sendWithReceipt(async () => { sends++; return true; }, receive);
+  await sendWithReceipt(async () => { throw Error("synthetic failure"); }, receive);
+  await sendWithReceipt(async () => { sends++; return true; }, async () => { throw Error("synthetic ntfy failure"); });
+  expect(sends).toBe(2);
+  expect(results).toEqual(["[System]: sent", "[System]: Send not confirmed. Check Signal before retrying."]);
 });
