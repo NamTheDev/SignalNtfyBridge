@@ -34,6 +34,15 @@ SignalBot is not required.
    inbox. Mute the outbox if you do not want alerts for your own posts. Do not
    use the ntfy test button on a live outbox: it may send a Signal message.
 
+## How the watcher works
+
+The bridge and the optional SignalBot watcher are separate subscribers to
+signal-cli's local JSON-RPC socket. Neither polls Signal history. The bridge
+extracts only new direct messages, drops its own sends and control events, then
+matches the sender against a locally selected contact. Only matching redacted
+replies go to the contact's ntfy inbox. The outbox is a separate subscription
+that can send only to that fixed contact.
+
 No outbox history is replayed after downtime. A successful ntfy POST does not
 confirm Signal delivery. If Signal does not confirm a send, the bridge posts a
 generic warning and does not automatically retry. It does not forward group,

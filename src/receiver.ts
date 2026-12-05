@@ -44,8 +44,7 @@ export function directReply(payload: unknown, self: ReadonlySet<string>) {
   const keyFor = (ts: number) => createHash("sha256").update(sender + ":" + ts).digest("hex");
   if (data.reaction || data.remoteDelete || data.isEndSession || data.endSession || data.isExpirationUpdate ||
       data.expirationUpdate || data.profileKeyUpdate || data.isProfileKeyUpdate) return;
-  const group = obj(data.groupInfo);
-  if (typeof group.type === "string" && group.type !== "DELIVER") return;
+  if (data.groupInfo || data.viewOnce || (typeof data.expiresInSeconds === "number" && data.expiresInSeconds > 0)) return;
   const content = (typeof data.message === "string" && data.message.length > 0) ||
     (Array.isArray(data.attachments) && data.attachments.length > 0) || data.sticker != null ||
     (Array.isArray(data.contacts) && data.contacts.length > 0);
@@ -54,8 +53,7 @@ export function directReply(payload: unknown, self: ReadonlySet<string>) {
   const key = keyFor(timestamp);
   const text = typeof data.message === "string" ? safeText(data.message) : "";
   const alert = { key, title: safeTitle(env), text: text || attachmentAlert };
-  if (data.groupInfo || data.viewOnce || (typeof data.expiresInSeconds === "number" && data.expiresInSeconds > 0)) return;
-  return { sender, data, alert };
+  return { sender, alert };
 }
 
 export function parseFrames(limit: number, callback: (line: string) => void) {
@@ -112,7 +110,7 @@ export function watch(auth: string) {
           if (reply && !seen.has(reply.alert.key)) {
             if (seen.size >= 4096) seen.delete(seen.values().next().value!);
             seen.add(reply.alert.key);
-            bridge(reply.sender, reply.data, reply.alert);
+            bridge(reply.sender, reply.alert);
           }
         }
       } catch { /* Never reflect raw envelopes or errors. */ }

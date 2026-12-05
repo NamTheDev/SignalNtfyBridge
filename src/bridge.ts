@@ -2,7 +2,7 @@ import { chmodSync, lstatSync, mkdirSync, readFileSync, readdirSync, writeFileSy
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { ACI, chooseContact, contacts, terminal } from "./contacts";
-import { basicAuth, publishNtfy } from "./ntfy";
+import { basicAuth, publishNtfy, type Alert } from "./ntfy";
 import { onlyAccount, rpc, sendText } from "./signal-rpc";
 
 export const aliasOK = (s: string) => /^[a-z][a-z0-9-]{0,23}$/.test(s) && !s.endsWith("-replies") && !s.startsWith("nambot-");
@@ -58,8 +58,7 @@ export async function addRoute(alias: string) {
   } finally { tty.close(); }
 }
 
-export function matchInbound(routes: Route[], sender: string, data: Record<string, unknown>) {
-  if (data.groupInfo || data.viewOnce === true || (typeof data.expiresInSeconds === "number" && data.expiresInSeconds > 0)) return [];
+export function routesForSender(routes: Route[], sender: string) {
   return routes.filter(route => route.aci === sender);
 }
 
@@ -152,8 +151,8 @@ export function startBridge(auth: string) {
   }
   refresh();
   setInterval(refresh, 4000).unref();
-  return (sender: string, data: Record<string, unknown>, alert: { key: string; title: string; text: string }) => {
-    for (const route of matchInbound(routes, sender, data)) {
+  return (sender: string, alert: Alert) => {
+    for (const route of routesForSender(routes, sender)) {
       void publishNtfy(endpoint(route.alias, "in"), auth, alert).catch(() => {});
     }
   };

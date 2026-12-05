@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { loadRoutes, matchInbound, outboxReader, topicFor } from "./bridge";
+import { loadRoutes, routesForSender, outboxReader, topicFor } from "./bridge";
 
 test("only recent text from the exact outbox is relayed once and in order", async () => {
   const at = 1800000000000, topic = topicFor("friend","out"), sent: string[] = [];
@@ -29,10 +29,7 @@ test("only the mapped direct Signal sender gets a route; the mapping is private"
     chmodSync(join(root,"other.aci"),0o644);
     const routes = loadRoutes(root);
     expect(routes).toEqual([{ alias:"friend", aci }]);
-    expect(matchInbound(routes,aci,{message:"Hey"})).toEqual(routes);
-    expect(matchInbound(routes,other,{})).toEqual([]);
-    expect(matchInbound(routes,aci,{groupInfo:{type:"DELIVER"}})).toEqual([]);
-    expect(matchInbound(routes,aci,{viewOnce:true})).toEqual([]);
-    expect(matchInbound(routes,aci,{expiresInSeconds:30})).toEqual([]);
+    expect(routesForSender(routes,aci)).toEqual(routes);
+    expect(routesForSender(routes,other)).toEqual([]);
   } finally { rmSync(root,{recursive:true}); }
 });
