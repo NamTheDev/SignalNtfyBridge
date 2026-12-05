@@ -1,0 +1,20 @@
+[Unit]
+Description=Private ntfy to Signal bridge
+After=network-online.target
+
+[Service]
+Type=exec
+WorkingDirectory=%h/git/repos/SignalNtfyBridge
+Environment=SIGNAL_NTFY_READY_FILE=%t/signal-ntfy-bridge/ready
+RuntimeDirectory=signal-ntfy-bridge
+RuntimeDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=true
+StandardOutput=null
+StandardError=null
+ExecStart=/usr/bin/bun src/cli.ts run
+Restart=on-failure
+RestartSec=4
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,14 @@
+{
+  "name": "signal-ntfy-bridge",
+  "type": "module",
+  "private": true,
+  "license": "MIT",
+  "devDependencies": {
+    "@types/bun": "^1.4.5",
+    "typescript": "^7.0.2"
+  },
+  "scripts": {
+    "check": "tsc --noEmit",
+    "test": "bun test"
+  }
+}
