@@ -1,0 +1,15 @@
+[Unit]
+Description=Reject empty posts on a private ntfy conversation
+After=network.target
+
+[Service]
+Type=exec
+ExecStart=%h/.local/bin/ntfy-ingress-guard
+Environment=NTFY_GUARD_LISTEN=127.0.0.1:8794
+Environment=NTFY_GUARD_UPSTREAM=http://127.0.0.1:8793
+NoNewPrivileges=true
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target

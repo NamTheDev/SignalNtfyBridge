@@ -50,9 +50,7 @@ bridge account read/write access on the alias topic. No separate replies topic
 is required. Publish plain messages without titles; incoming posts show the
 sender's display name. The bridge marks its replies with a reserved sequence ID
 and also ignores titled posts in this mode so nothing echoes back to Signal.
-In shared-topic mode the bridge also removes bare ntfy empty-post placeholders
-(the reserved word triggered). A placeholder may appear briefly in the app
-before deletion. The default two-topic setup is unchanged.
+The default two-topic setup is unchanged.
 
 No outbox history is replayed after downtime. A successful ntfy POST does not
 confirm Signal delivery. If Signal does not confirm a send, the bridge posts a
@@ -66,3 +64,15 @@ messages. No test contacts a real Signal user.
 
 Extracted from [SignalBot](https://github.com/NamTheDev/SignalBot).
 [MIT License](LICENSE) · [AI disclosure](AI_DISCLAIMER.md)
+
+### Optional ingress guard
+
+To stop ntfy from creating default placeholders before the bridge sees them,
+build the dependency-free Go program in guard/ and put it between the
+private HTTPS listener and the local ntfy service. For the bundled systemd
+user unit, set NTFY_GUARD_TOPIC to the conversation topic using a local
+drop-in. The default ingress and upstream are loopback ports 8794 and
+8793. The guard rejects empty text, JSON and URL publishes to that one
+topic; it leaves subscriptions and unrelated topics alone. Run go test
+inside guard/ to test the policy. The bridge still ignores bare placeholders
+as a fallback but does not delete published posts.

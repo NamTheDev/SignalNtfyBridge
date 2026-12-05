@@ -14,3 +14,5 @@ jobs:
       - run: bun audit
       - run: bun run check
       - run: bun run test
+      - run: go test ./...
+        working-directory: guard
