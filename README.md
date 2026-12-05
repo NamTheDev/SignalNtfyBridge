@@ -50,7 +50,9 @@ bridge account read/write access on the alias topic. No separate replies topic
 is required. Publish plain messages without titles; incoming posts show the
 sender's display name. The bridge marks its replies with a reserved sequence ID
 and also ignores titled posts in this mode so nothing echoes back to Signal.
-The default two-topic setup is unchanged.
+In shared-topic mode the bridge also removes bare ntfy empty-post placeholders
+(the reserved word triggered). A placeholder may appear briefly in the app
+before deletion. The default two-topic setup is unchanged.
 
 No outbox history is replayed after downtime. A successful ntfy POST does not
 confirm Signal delivery. If Signal does not confirm a send, the bridge posts a

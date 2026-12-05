@@ -63,7 +63,8 @@ export function routesForSender(routes: Route[], sender: string) {
   return routes.filter(route => route.aci === sender);
 }
 
-export function outboxReader(topic: string, deliver: (text: string) => Promise<void>, now = Date.now, single = false) {
+export function outboxReader(topic: string, deliver: (text: string) => Promise<void>, now = Date.now, single = false,
+  removePlaceholder?: (id: string) => Promise<void>) {
   const seen = new Set<string>();
   let pending = 0;
   let queue = Promise.resolve();
@@ -79,13 +80,20 @@ export function outboxReader(topic: string, deliver: (text: string) => Promise<v
         typeof event.id !== "string" || !/^[a-zA-Z0-9_-]{1,64}$/.test(event.id) ||
         !Number.isSafeInteger(event.time) || Math.abs(now() - event.time * 1000) > 120_000 ||
         seen.has(event.id) || typeof event.message !== "string" || !event.message.trim() ||
-        event.message.length > MAX || event.message.includes("\0") || event.message === "triggered" ||
+        event.message.length > MAX || event.message.includes("\0") ||
         event.attachment || pending >= 12) return;
     const body: string = event.message;
+    const sequence = event.sequence_id ?? event.id;
+    const placeholder = body === "triggered";
+    if (placeholder && (!removePlaceholder || event.title || event.actions?.length || event.tags?.length ||
+        typeof sequence !== "string" || !/^[a-zA-Z0-9_-]{1,64}$/.test(sequence))) return;
     if (seen.size >= 2048) { const old = seen.values().next().value; if (old) seen.delete(old); }
     seen.add(event.id);
     pending++;
-    queue = queue.then(() => deliver(body)).catch(() => {}).finally(() => { pending--; });
+    queue = queue.then(async () => {
+      if (placeholder) await removePlaceholder!(sequence);
+      else await deliver(body);
+    }).catch(() => {}).finally(() => { pending--; });
     return queue;
   };
 }
@@ -104,7 +112,14 @@ async function follow(route: Route, auth: string, stop: AbortSignal, single: boo
         ...(single ? {sequenceId: "relay-"+randomUUID().replaceAll("-","")} : {}),
       }); } catch { /* Never log message data. */ }
     }
-  }, Date.now, single);
+  }, Date.now, single, single ? async id => {
+    if (stop.aborted) return;
+    const r = await fetch(endpoint(route.alias, "out") + "/" + id + "/delete", {
+      headers: { Authorization: basicAuth(auth) },
+      redirect: "error", signal: AbortSignal.any([stop, AbortSignal.timeout(4000)]),
+    });
+    await r.body?.cancel();
+  } : undefined);
   while (!stop.aborted) {
     const controller = new AbortController();
     let deadline = setTimeout(() => controller.abort(), 75_000);

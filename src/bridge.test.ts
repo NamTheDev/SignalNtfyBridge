@@ -33,3 +33,18 @@ test("only the mapped direct Signal sender gets a route; the mapping is private"
     expect(routesForSender(routes,other)).toEqual([]);
   } finally { rmSync(root,{recursive:true}); }
 });
+
+test("shared topics delete only bare empty-trigger placeholders and never send them", async () => {
+  const removed: string[] = [], messages: string[] = [], topic = "friend", now = 1800000000000;
+  const read = outboxReader(topic, async text => { messages.push(text); }, () => now, true,
+    async id => { removed.push(id); });
+  const event = {event:"message",topic,id:"blank",time:now/1000,message:"triggered"};
+  await read(JSON.stringify(event));
+  await read(JSON.stringify({...event,id:"titled",title:"Fixture:"}));
+  await read(JSON.stringify({...event,id:"withtag",tags:["fixture"]}));
+  await read(JSON.stringify({...event,id:"taggedrelay",sequence_id:"relay-test"}));
+  await read(JSON.stringify({...event,id:"text",message:"Actual text"}));
+  await read(JSON.stringify({...event,event:"message_delete"}));
+  expect(removed).toEqual(["blank"]);
+  expect(messages).toEqual(["Actual text"]);
+});
