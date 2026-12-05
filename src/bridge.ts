@@ -86,30 +86,19 @@ export function outboxReader(topic: string, deliver: (text: string) => Promise<v
   };
 }
 
-export async function sendWithReceipt(send: () => Promise<boolean>, receipt: (alert: {
-  title: string; text: string;
-}) => Promise<void>) {
-  let text: string;
-  try {
-    if (!await send()) return;
-    text = "sent";
-  } catch {
-    text = "Send not confirmed. Check Signal before retrying.";
-  }
-  try { await receipt({ title: "[System]", text }); }
-  catch { /* A notification failure must never retry or reclassify a Signal send. */ }
-}
-
 async function follow(route: Route, auth: string, stop: AbortSignal) {
   const topic = topicFor(route.alias, "out");
   const handle = outboxReader(topic, async text => {
-    await sendWithReceipt(async () => {
-      if (stop.aborted) return false;
+    if (stop.aborted) return;
+    try {
       const account = await onlyAccount(rpc);
-      if (stop.aborted || account === route.aci) return false;
+      if (stop.aborted || account === route.aci) return;
       await sendText(rpc, account, text, route.aci);
-      return true;
-    }, alert => publishNtfy(endpoint(route.alias, "in"), auth, alert));
+    } catch {
+      try { await publishNtfy(endpoint(route.alias, "in"), auth, {
+        title: "SignalBot", text: "Send not confirmed. Check Signal before retrying.",
+      }); } catch { /* Never log message data. */ }
+    }
   });
   while (!stop.aborted) {
     const controller = new AbortController();

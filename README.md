@@ -35,7 +35,7 @@ SignalBot is not required.
    use the ntfy test button on a live outbox: it may send a Signal message.
 
 No outbox history is replayed after downtime. A successful ntfy POST does not
-confirm Signal delivery. A [System]: sent receipt in the inbox means Signal\naccepted the send, not that the recipient has read it. If Signal does not confirm a send, the bridge posts a
+confirm Signal delivery. If Signal does not confirm a send, the bridge posts a
 generic warning and does not automatically retry. It does not forward group,
 disappearing or view-once replies. Incoming previews are uncached and redact
 phone-like numbers. The ntfy leg is not Signal end-to-end encryption, and
